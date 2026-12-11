@@ -1,9 +1,9 @@
 # modmask
-Build a minimal X11 application to display special keys (Ctrl, ALT, Shift) keycodes
+Build a minimal X11 application to display special keys (Ctrl, ALT, Shift) key codes
 
 ## Motivation
-In October 2026 I started exploring the emacs editor, which makes heavy use of the ALT key.
-However, some emacs keybindings are overridden by my window manager ([dwm](dwm.suckless.org)) keybindings,
+In October 2026 I started exploring the Emacs editor, which makes heavy use of the ALT key.
+However, some Emacs keybindings are overridden by my window manager ([dwm](dwm.suckless.org)) keybindings,
 so my plan is to modify dwm to use another key, but which one?
 
 This application should help me map keys to numerical codes.
@@ -11,8 +11,8 @@ I decided to experiment with the X11 library by modifying [st](st.suckless.org),
 The plan is to gradually **remove the terminal functionality** from the application while maintaining a *green state* (no compile or runtime errors)
 
 ## Stage 1 - codebase exploration
-In this stage I started exmining the codebase and found two relevant functions:
-  * `xinit(rows, cols)`: initializes the X system, creates a window and loads fonts and colormaps
+In this stage I started examining the codebase and found two relevant functions:
+  * `xinit(rows, cols)`: initialises the X system, creates a window and loads fonts and colormaps
   * `run()`: contains the event loop
 
 the event loop has this structure:
@@ -59,7 +59,7 @@ Here is a simplified definition of a *reachable* function:
 the last clause is important in X11 codebases, but it's inexact: a function may be registered as callback by an unreachable function.
 In the interest of simplicity I manually handled those cases.
 
-As a bonus, the tool outputs a format parsable by editorrs like vim that points to the source location of the function implementation.
+As a bonus, the tool outputs a format parsable by editors like vim that points to the source location of the function implementation.
 ```
 x.c:100:0: `foo` is unreachable
 st.c:200:0: `bar` is unreachable
