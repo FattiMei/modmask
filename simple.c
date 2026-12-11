@@ -26,7 +26,7 @@ int main(void) {
 		WhitePixel(d,s)
 	);
 
-	XSelectInput(d, w, ExposureMask | KeyPressMask | KeyReleaseMask);
+	XSelectInput(d, w, ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask);
 	XMapWindow(d, w);
 
 	while (1) {
@@ -64,6 +64,13 @@ int main(void) {
 				break;
 			}
 		} else if (e.type == KeyRelease) {
+		} else if (e.type == ButtonPress) {
+			XButtonEvent* bev = &(e.xbutton);
+
+			unsigned int state = bev->state;
+			unsigned int button = bev->button;
+
+			printf("ButtonPress event of state %u, button %u\n", state, button);
 		}
 	}
 
