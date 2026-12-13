@@ -1,77 +1,40 @@
 # modmask
 Build a minimal X11 application to display special keys (Ctrl, ALT, Shift) key codes
 
+
 ## Motivation
 In October 2026 I started exploring the Emacs editor, which makes heavy use of the ALT key.
-However, some Emacs keybindings are overridden by my window manager ([dwm](dwm.suckless.org)) keybindings,
-so my plan is to modify dwm to use another key, but which one?
+However, some Emacs keybindings are overridden by my window manager ([dwm](dwm.suckless.org)),
+my plan is to modify the wm to use another key.
 
-This application should help me map keys to numerical codes.
-I decided to experiment with the X11 library by modifying [st](st.suckless.org), an X11 terminal emulator of the suckless philosophy.
-The plan is to gradually **remove the terminal functionality** from the application while maintaining a *green state* (no compile or runtime errors)
+dwm is an X11 based application and special keys are associated to a numerical code, see this table
 
-## Stage 1 - codebase exploration
-In this stage I started examining the codebase and found two relevant functions:
-  * `xinit(rows, cols)`: initialises the X system, creates a window and loads fonts and colormaps
-  * `run()`: contains the event loop
+| key    | code      | value  |
+| ------ | --------- | ------ |
+| Shift  | ShiftMask | (1<<0) |
+| Ctrl   | CtrlMask  | (1<<2) |
+| Alt    | ?         |    ?   |
+| Alt-GR | ?         |    ?   |
 
-the event loop has this structure:
-```c
-while (XPending(xw.dpy)) {
-    XNextEvent(xw.dpy, &ev);
-
-    if (XFilterEvent(&ev, None)) {
-        continue;
-    }
-
-    if (handler[ev.type]) {
-        (handler[ev.type])(&ev);
-    }
-```
-
-with `header` being a map from event type to function pointer.
-These are the events supported by the st terminal:
-  * **KeyPress**: keyboard presses
-  * **ClientMessage**: window close is a client message
-  * **ConfigureNotify**: window resizing
-  * **VisibilityNotify**
-  * **UnmapNotify**
-  * **Expose**
-  * **FocusIn**
-  * **FocusOut**
-  * **MotionNotify**
-  * **ButtonPress**: mouse related
-  * **ButtonRelease**
-  * **SelectionNotify**: clipboard related
-  * **PropertyNotify**
-  * **SelectionRequest**
+I don't know the code for the ALT key or the Windows key, so I'll develop an application to give this information.
+No google searches allowed :)
 
 
-## Stage 2 - feature removal
-I wrote my own event loop and deleted the `run()` function.
-This prompted me to delete the functions called by `run` and never called anywhere else.
-But could I do it in an automatic way?
-
-I propose a program that takes the LLVM intermediate representation of the sources and runs a graph reachability algorithm.
-Here is a simplified definition of a *reachable* function:
-> a function is reachable if it's executed in some execution path starting from main or if it's been registered as a callback
-
-the last clause is important in X11 codebases, but it's inexact: a function may be registered as callback by an unreachable function.
-In the interest of simplicity I manually handled those cases.
-
-As a bonus, the tool outputs a format parsable by editors like vim that points to the source location of the function implementation.
-```
-x.c:100:0: `foo` is unreachable
-st.c:200:0: `bar` is unreachable
-```
-
-Had a very pleasant experience with this tool (which is integrated in the build system)
+## Specification
+> build an X11 application that on key presses displays the key code of the modifier key pressed
 
 
-## Stage 3 - giving up
-I manage to delete more than 3000 LOC from the st codebase (thanks to vim macros).
-In principle I could roll from that (`f66ef4f`), but there was still too much code, and I was grasping none of it.
-Fortunately I found a [minimal X11 example](rosettacode.org/wiki/Window_creation/X11#C)
+## How I decomposed the problem
+### Modify an existing program
+I decided to modify the [st](st.suckless.org) terminal source code to support my requirements.
+The original goal was to strip every unused terminal feature down to a window and an event loop.
+The task was carried out incrementally, but the end result had still too much terminal related code.
+
+*BONUS:* I developed an LLVM based tool to detect unreachable functions and print their source locations.
+This improved the experience of removing almost 3000 LOC.
+
+### Simplest X11 application
+I found a [minimal X11 example](rosettacode.org/wiki/Window_creation/X11#C) from Rosetta code.
 
 ```c
 #include <X11/Xlib.h>
@@ -120,5 +83,10 @@ int main(void) {
 
 ```
 
-this is a better starting point for an X11 application :)
+### Minimal modifications of `st`
+(13/12/26) I had the intuition of using the terminal functionality if `st` to print my results instead of stdout.
+This solution keeps most of the terminal functionality but never opens the shell.
+Print statements are substituted with calls to `twrite(const char*, int, int)` which puts the characters to the screen.
+
+I consider this solution a good trade-off between implementing the specification and touching as little as possible the original code.
 
