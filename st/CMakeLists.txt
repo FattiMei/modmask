@@ -8,15 +8,17 @@ target_compile_definitions(${st_terminal} PRIVATE
 	-DVERSION="0.9.3"
 	-D_XOPEN_SOURCE=600
 )
-target_include_directories(${st_terminal} PRIVATE
-	${FONTCONFIG_INCLUDE_DIRS}
-	${FREETYPE_INCLUDE_DIRS}
-)
 target_link_libraries(${st_terminal} PRIVATE
 	X11::X11
+	Fontconfig::Fontconfig
+	Freetype::Freetype
+	m
+	rt
+	util
 	Xft
 )
 
 if(${callgraph})
 	add_analysis(unreachable_st ${st_terminal})
 endif()
+
