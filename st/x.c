@@ -20,6 +20,22 @@ char *argv0;
 #include "st.h"
 #include "win.h"
 
+static char terminal_printf_buffer[BUFSIZ];
+#define TPRINTF(fmt, ...) do {                \
+	int n = snprintf(                     \
+		terminal_printf_buffer,       \
+		BUFSIZ,                       \
+		fmt,                          \
+		##__VA_ARGS__                 \
+	);                                    \
+	twrite(terminal_printf_buffer, n, 0); \
+} while (0)
+
+// when printing characters through `twrite` the '\n' character doesn't
+// automatically goes to the beginning of the line
+#define NEWLINE "\n\r"
+
+
 /* types used in config.h */
 typedef struct {
 	uint mod;
@@ -430,7 +446,8 @@ mousereport(XEvent *e)
 		return;
 	}
 
-	ttywrite(buf, len, 0);
+	// it was originally a call to ttywrite
+	twrite(buf, len, 0);
 }
 
 uint
@@ -588,10 +605,10 @@ selnotify(XEvent *e)
 		}
 
 		if (IS_SET(MODE_BRCKTPASTE) && ofs == 0)
-			ttywrite("\033[200~", 6, 0);
-		ttywrite((char *)data, nitems * format / 8, 1);
+			twrite("\033[200~", 6, 0);
+		twrite((char *)data, nitems * format / 8, 1);
 		if (IS_SET(MODE_BRCKTPASTE) && rem == 0)
-			ttywrite("\033[201~", 6, 0);
+			twrite("\033[201~", 6, 0);
 		XFree(data);
 		/* number of 32-bit chunks returned */
 		ofs += nitems * format / 32;
@@ -741,7 +758,7 @@ cresize(int width, int height)
 
 	tresize(col, row);
 	xresize(col, row);
-	ttyresize(win.tw, win.th);
+	// ttyresize(win.tw, win.th);
 }
 
 void
@@ -1786,13 +1803,13 @@ focus(XEvent *ev)
 		win.mode |= MODE_FOCUSED;
 		xseturgency(0);
 		if (IS_SET(MODE_FOCUS))
-			ttywrite("\033[I", 3, 0);
+			twrite("\033[I", 3, 0);
 	} else {
 		if (xw.ime.xic)
 			XUnsetICFocus(xw.ime.xic);
 		win.mode &= ~MODE_FOCUSED;
 		if (IS_SET(MODE_FOCUS))
-			ttywrite("\033[O", 3, 0);
+			twrite("\033[O", 3, 0);
 	}
 }
 
@@ -1842,54 +1859,22 @@ kmap(KeySym k, uint state)
 void
 kpress(XEvent *ev)
 {
-	XKeyEvent *e = &ev->xkey;
-	KeySym ksym = NoSymbol;
-	char buf[64], *customkey;
-	int len;
-	Rune c;
-	Status status;
-	Shortcut *bp;
+	XKeyEvent* kev = &(ev->xkey);
+	TPRINTF("KeyPress event of keycode %d"NEWLINE, kev->keycode);
 
-	if (IS_SET(MODE_KBDLOCK))
-		return;
+#define PRINT_MASK_COMPONENT(mask) do {                         \
+	TPRINTF("%12s: %d"NEWLINE, #mask, (kev->state & mask) != 0); \
+} while (0)
 
-	if (xw.ime.xic) {
-		len = XmbLookupString(xw.ime.xic, e, buf, sizeof buf, &ksym, &status);
-		if (status == XBufferOverflow)
-			return;
-	} else {
-		len = XLookupString(e, buf, sizeof buf, &ksym, NULL);
-	}
-	/* 1. shortcuts */
-	for (bp = shortcuts; bp < shortcuts + LEN(shortcuts); bp++) {
-		if (ksym == bp->keysym && match(bp->mod, e->state)) {
-			bp->func(&(bp->arg));
-			return;
-		}
-	}
-
-	/* 2. custom keys from config.h */
-	if ((customkey = kmap(ksym, e->state))) {
-		ttywrite(customkey, strlen(customkey), 1);
-		return;
-	}
-
-	/* 3. composed string from input method */
-	if (len == 0)
-		return;
-	if (len == 1 && e->state & Mod1Mask) {
-		if (IS_SET(MODE_8BIT)) {
-			if (*buf < 0177) {
-				c = *buf | 0x80;
-				len = utf8encode(c, buf);
-			}
-		} else {
-			buf[1] = buf[0];
-			buf[0] = '\033';
-			len = 2;
-		}
-	}
-	ttywrite(buf, len, 1);
+	PRINT_MASK_COMPONENT(ShiftMask);
+	PRINT_MASK_COMPONENT(LockMask);
+	PRINT_MASK_COMPONENT(ControlMask);
+	PRINT_MASK_COMPONENT(Mod1Mask);
+	PRINT_MASK_COMPONENT(Mod2Mask);
+	PRINT_MASK_COMPONENT(Mod3Mask);
+	PRINT_MASK_COMPONENT(Mod4Mask);
+	PRINT_MASK_COMPONENT(Mod5Mask);
+	TPRINTF(NEWLINE);
 }
 
 void
@@ -1907,7 +1892,6 @@ cmessage(XEvent *e)
 			win.mode &= ~MODE_FOCUSED;
 		}
 	} else if (e->xclient.data.l[0] == xw.wmdeletewin) {
-		ttyhangup();
 		exit(0);
 	}
 }
@@ -1927,7 +1911,7 @@ run(void)
 	XEvent ev;
 	int w = win.w, h = win.h;
 	fd_set rfd;
-	int xfd = XConnectionNumber(xw.dpy), ttyfd, xev, drawing;
+	int xfd = XConnectionNumber(xw.dpy), xev, drawing;
 	struct timespec seltv, *tv, now, lastblink, trigger;
 	double timeout;
 
@@ -1947,14 +1931,9 @@ run(void)
 		}
 	} while (ev.type != MapNotify);
 
-	ttyfd = ttynew(opt_line, shell, opt_io, opt_cmd);
 	cresize(w, h);
 
 	for (timeout = -1, drawing = 0, lastblink = (struct timespec){0};;) {
-		FD_ZERO(&rfd);
-		FD_SET(ttyfd, &rfd);
-		FD_SET(xfd, &rfd);
-
 		if (XPending(xw.dpy))
 			timeout = 0;  /* existing events might not set xfd */
 
@@ -1962,15 +1941,7 @@ run(void)
 		seltv.tv_nsec = 1E6 * (timeout - 1E3 * seltv.tv_sec);
 		tv = timeout >= 0 ? &seltv : NULL;
 
-		if (pselect(MAX(xfd, ttyfd)+1, &rfd, NULL, NULL, tv, NULL) < 0) {
-			if (errno == EINTR)
-				continue;
-			die("select failed: %s\n", strerror(errno));
-		}
 		clock_gettime(CLOCK_MONOTONIC, &now);
-
-		if (FD_ISSET(ttyfd, &rfd))
-			ttyread();
 
 		xev = 0;
 		while (XPending(xw.dpy)) {
@@ -1993,7 +1964,7 @@ run(void)
 		 * maximum latency intervals during `cat huge.txt`, and perfect
 		 * sync with periodic updates from animations/key-repeats/etc.
 		 */
-		if (FD_ISSET(ttyfd, &rfd) || xev) {
+		if (1  /* FD_ISSET(ttyfd, &rfd) || xev) */) {
 			if (!drawing) {
 				trigger = now;
 				drawing = 1;
@@ -2103,6 +2074,8 @@ run:
 	xinit(cols, rows);
 	xsetenv();
 	selinit();
+
+	TPRINTF("Press any key..."NEWLINE NEWLINE);
 	run();
 
 	return 0;

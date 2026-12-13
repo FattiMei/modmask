@@ -88,6 +88,7 @@ void toggleprinter(const Arg *);
 
 int tattrset(int);
 void tnew(int, int);
+int twrite(const char *, int, int);
 void tresize(int, int);
 void tsetdirtattr(int);
 void ttyhangup(void);
